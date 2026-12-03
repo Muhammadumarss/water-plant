@@ -19,6 +19,9 @@ log = logging.getLogger(__name__)
 CONSUMERS = {
     "invoice.issued": ["documents.invoice"],
     "payment.received": ["notifications"],
+    # Staff asks for these from the bill screen; they are not sent automatically.
+    "invoice.paid_notice": ["notifications"],
+    "invoice.payment_reminder": ["notifications"],
     "order.accepted": ["notifications"],
     "delivery.dispatched": ["notifications"],
     "delivery.completed": ["notifications"],

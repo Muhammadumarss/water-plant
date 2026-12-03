@@ -2,6 +2,7 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Q
 
+from common.labels import day, nice, when
 from common.models import AppendOnlyModel, BusinessOwned
 from common.money import MoneyField, QuantityField
 
@@ -34,6 +35,9 @@ class Handover(AppendOnlyModel):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["business", "operation_id"], name="handover_unique_op")]
 
+    def __str__(self):
+        return f"{self.receipt_reference} - {self.customer} ({nice(self.channel)}) by {self.handed_over_by}"
+
 
 class HandoverLine(AppendOnlyModel):
     handover = models.ForeignKey(Handover, on_delete=models.PROTECT, related_name="lines")
@@ -45,6 +49,9 @@ class HandoverLine(AppendOnlyModel):
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(quantity__gt=0), name="handover_line_qty_positive")]
 
+    def __str__(self):
+        return f"{self.handover.receipt_reference}: {self.quantity} x {self.product}"
+
 
 class BottleReturn(AppendOnlyModel):
     handover = models.ForeignKey(Handover, on_delete=models.PROTECT, related_name="bottle_returns")
@@ -54,6 +61,9 @@ class BottleReturn(AppendOnlyModel):
 
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(quantity__gt=0), name="bottle_return_qty_positive")]
+
+    def __str__(self):
+        return f"{self.quantity} x {self.container_type} returned on {self.handover.receipt_reference}"
 
 
 class DeliveryRun(BusinessOwned):
@@ -79,6 +89,9 @@ class DeliveryRun(BusinessOwned):
     version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
 
+    def __str__(self):
+        return f"Run {day(self.run_date)} - rider {self.rider} ({nice(self.status)})"
+
 
 class DeliveryStop(BusinessOwned):
     class Status(models.TextChoices):
@@ -98,6 +111,9 @@ class DeliveryStop(BusinessOwned):
             models.UniqueConstraint(fields=["run", "order"], name="stop_unique_order"),
         ]
 
+    def __str__(self):
+        return f"Stop {self.sequence}: {self.order}"
+
 
 class DeliveryAttempt(AppendOnlyModel):
     class Outcome(models.TextChoices):
@@ -114,3 +130,6 @@ class DeliveryAttempt(AppendOnlyModel):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["business", "operation_id"], name="attempt_unique_op")]
+
+    def __str__(self):
+        return f"{nice(self.outcome).title()} on {when(self.attempted_at)} - {self.stop}"

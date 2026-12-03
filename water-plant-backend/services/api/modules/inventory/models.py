@@ -4,6 +4,7 @@ from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
 
+from common.labels import nice, when, who
 from common.models import AppendOnlyModel, BusinessOwned, MasterRecord
 from common.money import MoneyField, QuantityField
 
@@ -122,6 +123,9 @@ class StockBucket(BusinessOwned):
     def available(self):
         return self.on_hand - self.reserved
 
+    def __str__(self):
+        return f"{self.item} at {self.location} ({nice(self.condition)}): {self.on_hand}"
+
 
 class StockPostingGroup(AppendOnlyModel):
     """Immutable set of movements representing one business action."""
@@ -140,6 +144,9 @@ class StockPostingGroup(AppendOnlyModel):
             models.UniqueConstraint(fields=["business", "operation_id", "action"], name="posting_group_unique_op"),
         ]
         indexes = [models.Index(fields=["source_type", "source_id"])]
+
+    def __str__(self):
+        return f"{nice(self.action).title()} by {who(self.actor)} on {when(self.created_at)}"
 
 
 class StockMovement(AppendOnlyModel):
@@ -178,6 +185,9 @@ class StockMovement(AppendOnlyModel):
             models.Index(fields=["target_bucket", "created_at"]),
         ]
 
+    def __str__(self):
+        return f"{nice(self.movement_type).title()}: {self.quantity} x {self.item}"
+
 
 class Reservation(BusinessOwned):
     class Status(models.TextChoices):
@@ -200,6 +210,9 @@ class Reservation(BusinessOwned):
         constraints = [models.CheckConstraint(condition=Q(quantity__gt=0), name="reservation_qty_positive")]
         indexes = [models.Index(fields=["status", "expires_at"])]
 
+    def __str__(self):
+        return f"Reserved {self.quantity} x {self.bucket.item} ({nice(self.status)})"
+
 
 class StockCount(BusinessOwned):
     class Status(models.TextChoices):
@@ -215,6 +228,9 @@ class StockCount(BusinessOwned):
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.SUBMITTED)
     notes = models.TextField(blank=True)
     posting_group = models.OneToOneField(StockPostingGroup, null=True, blank=True, on_delete=models.PROTECT)
+
+    def __str__(self):
+        return f"Stock count at {self.location} by {self.counted_by} ({nice(self.status)})"
 
 
 class StockCountLine(BusinessOwned):
@@ -233,6 +249,9 @@ class StockCountLine(BusinessOwned):
     def variance(self):
         return self.counted_quantity - self.expected_snapshot
 
+    def __str__(self):
+        return f"{self.bucket.item}: counted {self.counted_quantity}, expected {self.expected_snapshot}"
+
 
 class Purchase(BusinessOwned):
     class Status(models.TextChoices):
@@ -246,6 +265,10 @@ class Purchase(BusinessOwned):
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.ORDERED)
     ordered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     destination = models.ForeignKey(StockLocation, on_delete=models.PROTECT)
+
+    def __str__(self):
+        ref = f" ({self.reference})" if self.reference else ""
+        return f"Purchase from {self.supplier_name}{ref}"
 
 
 class PurchaseLine(BusinessOwned):
@@ -262,9 +285,15 @@ class PurchaseLine(BusinessOwned):
             models.CheckConstraint(condition=Q(received_quantity__gte=0), name="purchase_line_received_nonneg"),
         ]
 
+    def __str__(self):
+        return f"{self.purchase.supplier_name}: {self.ordered_quantity} x {self.item}"
+
 
 class GoodsReceipt(AppendOnlyModel):
     purchase = models.ForeignKey(Purchase, on_delete=models.PROTECT, related_name="receipts")
     received_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     posting_group = models.OneToOneField(StockPostingGroup, on_delete=models.PROTECT)
     operation_id = models.UUIDField(unique=True)
+
+    def __str__(self):
+        return f"Goods receipt: {self.purchase}, received by {self.received_by}"

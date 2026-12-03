@@ -36,6 +36,8 @@ PURPOSE_BY_EVENT = {
     "delivery.dispatched": "DELIVERY_DISPATCHED",
     "delivery.completed": "DELIVERY_COMPLETED",
     "payment.received": "PAYMENT_RECEIVED",
+    "invoice.paid_notice": "BILL_PAID",
+    "invoice.payment_reminder": "BILL_UNPAID",
     "invoice.overdue": "INVOICE_OVERDUE",
 }
 
@@ -51,17 +53,26 @@ DEFAULT_BODIES = {
     # No amounts on lock screens: a short authenticated statement link is enough.
     ("INVOICE_OVERDUE", "en"): "You have an outstanding balance. Please check your statement.",
     ("INVOICE_OVERDUE", "ur"): "آپ کا بقایا واجب الادا ہے۔ براہ کرم اپنا اسٹیٹمنٹ دیکھیں۔",
+    # Bill notices staff send by hand. Bill number only; amounts stay in the authenticated statement.
+    ("BILL_PAID", "en"): "Your bill {document_number} is paid. Thank you.",
+    ("BILL_PAID", "ur"): "آپ کا بل {document_number} ادا ہو گیا۔ شکریہ۔",
+    ("BILL_UNPAID", "en"): "Your bill {document_number} is not paid yet. Please check your statement.",
+    ("BILL_UNPAID", "ur"): "آپ کا بل {document_number} ابھی ادا نہیں ہوا۔ براہ کرم اپنا اسٹیٹمنٹ دیکھیں۔",
 }
 
 
 def _effective_channel(customer: Customer) -> tuple[str, str]:
+    """Return one explicitly consented channel, or NONE.
+
+    A business default is only a presentation default for the preference form; it is not customer
+    consent. Sending without an affirmative preference would contradict the consent state tracked
+    by this model and could violate provider policy."""
     pref = NotificationPreference.objects.filter(customer=customer).first()
-    if pref is not None:
-        if not pref.has_consent:
-            return Channel.NONE, pref.language
-        return pref.selected_channel, pref.language
-    business = customer.business
-    return business.default_message_channel, business.default_language
+    if pref is None:
+        return Channel.NONE, customer.business.default_language
+    if not pref.has_consent:
+        return Channel.NONE, pref.language
+    return pref.selected_channel, pref.language
 
 
 def _recipient(customer: Customer) -> str:
@@ -76,8 +87,8 @@ def create_intents(event) -> list:
     if purpose is None or not customer_id:
         return []
     customer = Customer.objects.filter(id=customer_id).first()
-    if customer is None:
-        return []
+    if customer is None or customer.is_walk_in:
+        return []  # guests have no phone on record; do not fill the Messages list with "Not sent"
     channel, language = _effective_channel(customer)
     try:
         notification, _ = Notification.objects.get_or_create(
@@ -99,7 +110,8 @@ def _render(notification: Notification) -> tuple[str, str, MessageTemplate | Non
         return body, template.provider_template_name or notification.purpose.lower(), template
     body = DEFAULT_BODIES.get((notification.purpose, notification.language)) \
         or DEFAULT_BODIES.get((notification.purpose, "en"), notification.purpose)
-    return body, notification.purpose.lower(), None
+    # Built-in bodies take the same placeholders as templates (for example the bill number).
+    return body.format_map(_Safe(notification.variables)), notification.purpose.lower(), None
 
 
 class _Safe(dict):
@@ -112,6 +124,16 @@ def _still_relevant(notification: Notification) -> bool:
         from modules.billing.services import customer_dues
 
         return customer_dues(notification.customer) > 0
+    # A bill notice must match the bill's state at send time: a bill paid (or re-opened by a credit
+    # note) between the staff click and dispatch must not get the wrong message.
+    if notification.purpose in {"BILL_PAID", "BILL_UNPAID"}:
+        from modules.billing.models import InvoiceBalance
+
+        balance = InvoiceBalance.objects.filter(invoice_id=notification.variables.get("invoice_id")).first()
+        if balance is None:
+            return False
+        paid = balance.outstanding <= 0
+        return paid if notification.purpose == "BILL_PAID" else not paid
     return True
 
 

@@ -64,12 +64,18 @@ class NotificationPreferenceView(BaseView):
 class NotificationsView(ListMixin, BaseView):
     def get(self, request):
         ctx = self.ctx(request)
-        qs = Notification.objects.filter(business=ctx.business).order_by("-created_at")
+        qs = Notification.objects.filter(business=ctx.business).select_related("customer")
         if ctx.is_customer:
             qs = qs.filter(customer__account_links__user=ctx.user, customer__account_links__revoked_at__isnull=True)
         else:
             ctx.require("notification.view", "notification.retry")
-        return paginate(self, request, qs, NotificationOut)
+        problem = (request.query_params.get("problem") or "").lower()
+        if problem in {"1", "true", "yes"}:
+            qs = qs.filter(state__in=["FAILED", "UNKNOWN", "CANCELLED"])
+        state = (request.query_params.get("state") or "").upper()
+        if state:
+            qs = qs.filter(state=state)
+        return paginate(self, request, qs.order_by("-created_at"), NotificationOut)
 
 
 class NotificationRetryView(BaseView):

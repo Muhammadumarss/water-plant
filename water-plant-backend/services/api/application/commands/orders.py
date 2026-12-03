@@ -101,7 +101,7 @@ def create_public_order_request(ctx, data) -> Order:
 
 def create_customer_order(ctx, data) -> Order:
     customer = Customer.objects.filter(business=ctx.business, id=parse_uuid(data.get("customer_id"), "customer_id"),
-                                       is_active=True).first()
+                                       is_active=True, is_walk_in=False).first()
     if customer is None:
         raise NotFound("Customer not found.")
     if ctx.is_customer:
@@ -123,7 +123,8 @@ def accept_order(ctx, order_id, data) -> Order:
             if not data.get("customer_id"):
                 raise ValidationFailed("Identify the customer before accepting a guest request.",
                                        fields={"customer_id": ["Required for guest orders."]})
-            customer = Customer.objects.filter(business=ctx.business, id=parse_uuid(data["customer_id"])).first()
+            customer = Customer.objects.filter(business=ctx.business, id=parse_uuid(data["customer_id"]),
+                                               is_walk_in=False).first()
             if customer is None:
                 raise NotFound("Customer not found.")
             order.customer = customer

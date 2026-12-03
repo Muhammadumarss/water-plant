@@ -1,5 +1,6 @@
 """Money commands: receive payment, credit note, advance refund, deposit refund, cash shifts, expenses."""
 
+from django.db import transaction
 from django.utils import timezone
 
 from application.queries.account_summary import account_summary
@@ -39,7 +40,9 @@ from modules.jobs.services import emit
 
 
 def _customer(ctx, customer_id) -> Customer:
-    customer = Customer.objects.filter(business=ctx.business, id=parse_uuid(customer_id, "customer_id")).first()
+    # The walk-in guest record cannot hold money: a payment to it would be advance nobody can claim.
+    customer = Customer.objects.filter(business=ctx.business, id=parse_uuid(customer_id, "customer_id"),
+                                       is_walk_in=False).first()
     if customer is None:
         raise NotFound("Customer not found.")
     return customer
@@ -112,6 +115,51 @@ def receive_payment(ctx, data, *, idempotency_key=None):
 
     return execute(ctx, command_name="receive_payment", operation_id=data.get("operation_id"), payload=data,
                    handler=handler, header_key=idempotency_key)
+
+
+# ------------------------------------------------------------ bill notice (staff asks for it)
+
+def send_bill_notice(ctx, invoice_id, data, *, idempotency_key=None):
+    """Send the customer one message about a bill: paid, or not paid yet.
+
+    Staff choose when to send it, so it is a command, not an automatic message. The customer's own
+    channel (WhatsApp or SMS) and consent still decide whether it goes out; this never picks a
+    channel. The message says which bill, not the amount: amounts stay in the signed-in statement.
+    The notice kind must match the bill's state now, and again when it is actually sent."""
+    ctx.require("payment.receive", "report.financial")
+
+    def handler(operation_id):
+        invoice = Invoice.objects.select_related("customer").filter(
+            business=ctx.business, id=parse_uuid(invoice_id)).first()
+        if invoice is None:
+            raise NotFound()
+        if invoice.customer.is_walk_in:
+            raise BusinessConflict("This bill has no customer. Guest sales cannot get a message.",
+                                   code="CUSTOMER_REQUIRED")
+        kind = str(data.get("kind") or "").upper()
+        if kind not in {"PAID", "UNPAID"}:
+            raise ValidationFailed(fields={"kind": ["PAID or UNPAID."]})
+        balance = InvoiceBalance.objects.filter(invoice=invoice).first()
+        outstanding = balance.outstanding if balance else ZERO
+        is_paid = outstanding <= 0
+        if kind == "PAID" and not is_paid:
+            raise BusinessConflict("This bill is not paid yet.", code="BILL_NOT_PAID",
+                                   details={"outstanding": money_str(outstanding)})
+        if kind == "UNPAID" and is_paid:
+            raise BusinessConflict("This bill is already paid.", code="BILL_ALREADY_PAID")
+        event_type = "invoice.paid_notice" if kind == "PAID" else "invoice.payment_reminder"
+        # Each explicit staff request is a distinct logical event. Replaying the same operation id
+        # never reaches this handler; a fresh operation id may legitimately send another reminder.
+        emit(ctx, event_type, "invoice_notice", operation_id,
+             {"invoice_id": invoice.id, "customer_id": invoice.customer_id,
+              "document_number": invoice.document_number, "notice_operation_id": operation_id})
+        audit(ctx, f"invoice.{kind.lower()}_notice_requested", "invoice", invoice.id,
+              operation_id=operation_id)
+        return {"_resource": ("invoice", invoice.id), "invoice_id": str(invoice.id), "kind": kind,
+                "requested": True}
+
+    return execute(ctx, command_name="send_bill_notice", operation_id=data.get("operation_id"),
+                   payload={"invoice_id": str(invoice_id), **data}, handler=handler, header_key=idempotency_key)
 
 
 # ------------------------------------------------------------ credit note
@@ -279,15 +327,19 @@ def refund_deposit(ctx, data, *, idempotency_key=None):
 
 def open_shift(ctx, data):
     ctx.require("shift.operate")
-    account = CashAccount.objects.filter(business=ctx.business, id=parse_uuid(data["cash_account_id"]),
-                                         kind=CashAccount.Kind.TILL, is_active=True).first()
-    if account is None:
-        raise NotFound("Till not found.")
-    if CashShift.objects.filter(cash_account=account, status=CashShift.Status.OPEN).exists():
-        raise BusinessConflict("This till already has an open shift.", code="SHIFT_ALREADY_OPEN")
-    shift = CashShift.objects.create(business=ctx.business, cash_account=account, cashier=ctx.user,
-                                     opened_at=timezone.now(), opening_float=money(data.get("opening_float", 0)))
-    audit(ctx, "shift.opened", "cash_shift", shift.id, changes={"opening_float": shift.opening_float})
+    account_id = parse_uuid(data["cash_account_id"])
+    with transaction.atomic():
+        # Serialize all open attempts for this till. The database constraint remains the final guard,
+        # but users now get a stable 409 instead of a raw IntegrityError/500 under concurrency.
+        account = CashAccount.objects.select_for_update().filter(
+            business=ctx.business, id=account_id, kind=CashAccount.Kind.TILL, is_active=True).first()
+        if account is None:
+            raise NotFound("Till not found.")
+        if CashShift.objects.filter(cash_account=account, status=CashShift.Status.OPEN).exists():
+            raise BusinessConflict("This till already has an open shift.", code="SHIFT_ALREADY_OPEN")
+        shift = CashShift.objects.create(business=ctx.business, cash_account=account, cashier=ctx.user,
+                                         opened_at=timezone.now(), opening_float=money(data.get("opening_float", 0)))
+        audit(ctx, "shift.opened", "cash_shift", shift.id, changes={"opening_float": shift.opening_float})
     return shift
 
 

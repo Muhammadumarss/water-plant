@@ -41,13 +41,24 @@ class ReceivePaymentView(BaseView):
 class InvoicesView(ListMixin, BaseView):
     def get(self, request):
         ctx = self.ctx(request)
-        qs = Invoice.objects.filter(business=ctx.business).select_related("balance").prefetch_related("lines")
+        qs = Invoice.objects.filter(business=ctx.business).select_related("balance", "customer") \
+            .prefetch_related("lines")
         if ctx.is_customer:
             qs = qs.filter(customer__account_links__user=ctx.user, customer__account_links__revoked_at__isnull=True)
         else:
             ctx.require("customer.view", "report.financial")
         if request.query_params.get("customer_id"):
             qs = qs.filter(customer_id=parse_uuid(request.query_params["customer_id"], "customer_id"))
+        status = (request.query_params.get("status") or "").upper()
+        if status == "UNPAID":  # the bills screen asks for "money still to come"
+            qs = qs.exclude(balance__status="PAID")
+        elif status in {"PAID", "PARTIAL"}:
+            qs = qs.filter(balance__status=status)
+        search = (request.query_params.get("q") or "").strip()
+        if search:
+            from django.db.models import Q
+
+            qs = qs.filter(Q(document_number__icontains=search) | Q(customer_name_snapshot__icontains=search))
         return paginate(self, request, qs.order_by("-issued_at"), InvoiceOut)
 
 
@@ -58,6 +69,17 @@ class InvoiceDetailView(BaseView):
         if invoice is None or not can_view_customer(ctx, invoice.customer):
             raise NotFound()
         return Response(InvoiceOut(invoice).data)
+
+
+class BillNoticeView(BaseView):
+    """Staff asks the system to tell the customer a bill is paid, or still unpaid."""
+
+    @extend_schema(parameters=[IDEMPOTENCY_HEADER],
+                   description='Queue ONE bill message. Body: {"operation_id", "kind": "PAID"|"UNPAID"}.')
+    def post(self, request, invoice_id):
+        result, status = money_cmd.send_bill_notice(self.ctx(request), invoice_id, self.data(request),
+                                                    idempotency_key=self.idempotency_key(request))
+        return command_response(result, status)
 
 
 class CreditNoteView(BaseView):
@@ -90,6 +112,36 @@ def _shift_payload(shift):
             "expected_close": str(shift.expected_close) if shift.expected_close is not None else None,
             "counted_close": str(shift.counted_close) if shift.counted_close is not None else None,
             "variance": str(shift.variance) if shift.variance is not None else None}
+
+
+class TillsView(BaseView):
+    """Read-only: the tills a cashier can open a shift on, and who has each one open.
+
+    Lets the staff app show "Counter till 1" buttons instead of asking people to type an ID, and
+    lets a cashier continue their own open shift after closing the browser (gap G-05)."""
+
+    def get(self, request):
+        from modules.finance.models import CashAccount, CashShift
+
+        ctx = self.ctx(request)
+        ctx.require("shift.operate")
+        tills = CashAccount.objects.filter(business=ctx.business, kind=CashAccount.Kind.TILL,
+                                           is_active=True).order_by("name")
+        open_by_till = {s.cash_account_id: s for s in CashShift.objects.filter(
+            business=ctx.business, status=CashShift.Status.OPEN, cash_account__in=tills).select_related("cashier")}
+        results = []
+        for till in tills:
+            shift = open_by_till.get(till.id)
+            mine = shift is not None and shift.cashier_id == ctx.user_id
+            results.append({
+                "id": str(till.id), "name": till.name,
+                "open_shift": None if shift is None else {
+                    # Only the owner of the shift gets its id; others just see that it is taken.
+                    "id": str(shift.id) if mine else None, "mine": mine,
+                    "cashier_name": shift.cashier.full_name or shift.cashier.username,
+                    "opened_at": shift.opened_at.isoformat()},
+            })
+        return Response({"results": results})
 
 
 class OpenShiftView(BaseView):

@@ -3,6 +3,7 @@ Posted ledgers and projections are read-only; corrections go through commands.""
 
 from django.contrib import admin
 
+from common.labels import label_relations
 from modules.audit.models import AuditEvent
 from modules.billing.models import CreditNote, Invoice, InvoiceBalance, InvoiceLine
 from modules.catalog.models import ContainerType, DepositPolicy, PriceRule, Product
@@ -28,7 +29,16 @@ from modules.production.models import ProductionBatch
 from modules.synchronization.models import SyncOperation
 
 
-class ReadOnlyAdmin(admin.ModelAdmin):
+class LabelQuerysetMixin:
+    """Preload the records each row's label reads, so a list page does not run a query per row."""
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        paths = label_relations(self.model)
+        return queryset.select_related(*paths) if paths else queryset
+
+
+class ReadOnlyAdmin(LabelQuerysetMixin, admin.ModelAdmin):
     def has_add_permission(self, request):
         return False
 
@@ -40,7 +50,7 @@ class ReadOnlyAdmin(admin.ModelAdmin):
 
 
 READ_ONLY = [
-    AuditEvent, Invoice, InvoiceLine, InvoiceBalance, CreditNote, PriceRule, DepositPolicy, PaymentReceipt,
+    AuditEvent, InvoiceLine, CreditNote, PriceRule, DepositPolicy, PaymentReceipt,
     ReceiptAllocation, DepositAccount, DepositEntry, Refund, CashMovement, CashShift, Handover, StockBucket,
     StockMovement, StockPostingGroup, OutboxEvent, EventDelivery, Notification, SyncOperation, Order, DeliveryRun,
     ProductionBatch,
@@ -49,7 +59,27 @@ for model in READ_ONLY:
     admin.site.register(model, ReadOnlyAdmin)
 
 
-class NoDeleteAdmin(admin.ModelAdmin):
+@admin.register(Invoice)
+class InvoiceAdmin(ReadOnlyAdmin):
+    list_display = ["document_number", "customer_name_snapshot", "total", "currency", "issued_at"]
+    search_fields = ["document_number", "customer_name_snapshot"]
+    ordering = ["-issued_at"]
+
+
+@admin.register(InvoiceBalance)
+class InvoiceBalanceAdmin(ReadOnlyAdmin):
+    list_display = ["customer", "invoice", "net_due", "allocated", "outstanding_amount", "status", "due_date"]
+    list_filter = ["status"]
+    search_fields = ["customer__display_name", "invoice__document_number"]
+    list_select_related = ["customer", "invoice"]
+    ordering = ["-updated_at"]
+
+    @admin.display(description="Outstanding")
+    def outstanding_amount(self, obj):
+        return obj.outstanding
+
+
+class NoDeleteAdmin(LabelQuerysetMixin, admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         return False
 

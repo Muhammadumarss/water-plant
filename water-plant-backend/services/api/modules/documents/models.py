@@ -3,6 +3,7 @@ import uuid
 from django.conf import settings
 from django.db import models
 
+from common.labels import nice
 from common.models import BusinessOwned
 
 
@@ -46,3 +47,8 @@ class Document(BusinessOwned):
             models.UniqueConstraint(fields=["invoice", "kind", "source_version"], condition=models.Q(kind="INVOICE"),
                                     name="invoice_document_unique_version"),
         ]
+
+    def __str__(self):
+        owner = f" for {self.customer}" if self.customer_id else ""
+        by = f", uploaded by {self.uploaded_by}" if self.uploaded_by_id else ""
+        return f"{self.display_filename} ({nice(self.kind)}){owner}{by}"

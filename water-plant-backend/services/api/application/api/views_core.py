@@ -70,7 +70,16 @@ class CustomersView(ListMixin, BaseView):
         return paginate(self, request, qs, CustomerOut)
 
     def post(self, request):
-        customer = master.create_customer_cmd(self.ctx(request), self.data(request))
+        data = self.data(request)
+        key = self.idempotency_key(request)
+        if key and not data.get("operation_id"):
+            data["operation_id"] = key
+        elif key and str(key).strip() != str(data.get("operation_id")):
+            from common.errors import ValidationFailed
+
+            raise ValidationFailed("Idempotency-Key header must equal operation_id.",
+                                   fields={"Idempotency-Key": ["Must equal operation_id."]})
+        customer = master.create_customer_cmd(self.ctx(request), data)
         return Response(CustomerOut(customer).data, status=201)
 
 

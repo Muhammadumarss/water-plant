@@ -2,6 +2,7 @@ from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
 
+from common.labels import day, nice
 from common.models import BusinessOwned, MasterRecord
 from common.money import MoneyField, QuantityField
 
@@ -62,6 +63,10 @@ class Order(BusinessOwned):
         ]
         indexes = [models.Index(fields=["business", "status", "requested_date"])]
 
+    def __str__(self):
+        name = self.customer if self.customer_id else (self.guest_name or self.guest_phone_normalized or "guest")
+        return f"Order for {name} on {day(self.requested_date)} ({nice(self.status)})"
+
 
 class OrderLine(BusinessOwned):
     order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="lines")
@@ -86,6 +91,9 @@ class OrderLine(BusinessOwned):
     def open_quantity(self):
         return self.quantity - self.fulfilled_quantity - self.cancelled_quantity
 
+    def __str__(self):
+        return f"{self.order}: {self.quantity} x {self.product}"
+
 
 class RecurringSchedule(MasterRecord):
     class Recurrence(models.TextChoices):
@@ -105,6 +113,9 @@ class RecurringSchedule(MasterRecord):
     next_occurrence_date = models.DateField()
     address = models.ForeignKey("customers.CustomerAddress", null=True, blank=True, on_delete=models.PROTECT)
 
+    def __str__(self):
+        return f"{self.customer}: {nice(self.recurrence)} schedule from {day(self.start_date)}"
+
 
 class RecurringScheduleLine(BusinessOwned):
     schedule = models.ForeignKey(RecurringSchedule, on_delete=models.PROTECT, related_name="lines")
@@ -113,6 +124,9 @@ class RecurringScheduleLine(BusinessOwned):
 
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(quantity__gt=0), name="schedule_line_qty_positive")]
+
+    def __str__(self):
+        return f"{self.schedule.customer}: {self.quantity} x {self.product}"
 
 
 class ScheduleOccurrence(BusinessOwned):
@@ -128,3 +142,6 @@ class ScheduleOccurrence(BusinessOwned):
             models.UniqueConstraint(fields=["schedule", "service_date", "delivery_window"], nulls_distinct=False,
                                     name="occurrence_unique_slot"),
         ]
+
+    def __str__(self):
+        return f"{self.schedule.customer} on {day(self.service_date)}"

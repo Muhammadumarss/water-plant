@@ -1,5 +1,6 @@
 from django.db import models
 
+from common.labels import nice
 from common.models import BusinessOwned
 
 
@@ -49,6 +50,9 @@ class NotificationPreference(BusinessOwned):
     def has_consent(self):
         return self.consent_given_at is not None and self.consent_withdrawn_at is None
 
+    def __str__(self):
+        return f"Notification preference of {self.customer}"
+
 
 class MessageTemplate(BusinessOwned):
     purpose = models.CharField(max_length=40)
@@ -64,6 +68,9 @@ class MessageTemplate(BusinessOwned):
             models.UniqueConstraint(fields=["business", "purpose", "channel", "language", "version"],
                                     name="template_unique_version"),
         ]
+
+    def __str__(self):
+        return f"{nice(self.purpose).title()} / {self.channel} / {self.language} v{self.version}"
 
 
 class Notification(BusinessOwned):
@@ -85,6 +92,9 @@ class Notification(BusinessOwned):
             models.UniqueConstraint(fields=["event", "customer", "purpose"], name="notification_unique_intent"),
         ]
         indexes = [models.Index(fields=["business", "state"])]
+
+    def __str__(self):
+        return f"{nice(self.purpose).title()} to {self.customer} via {self.channel} ({nice(self.state)})"
 
 
 class MessageAttempt(BusinessOwned):
@@ -110,6 +120,9 @@ class MessageAttempt(BusinessOwned):
             models.UniqueConstraint(fields=["notification", "attempt_number"], name="attempt_unique_number"),
         ]
 
+    def __str__(self):
+        return f"Attempt {self.attempt_number} via {self.provider}: {self.notification}"
+
 
 class ProviderCallback(models.Model):
     provider = models.CharField(max_length=40)
@@ -125,3 +138,7 @@ class ProviderCallback(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["provider", "event_identity"], name="callback_unique_identity"),
         ]
+
+    def __str__(self):
+        status = nice(self.status) or "unknown"
+        return f"{self.provider} callback: {status}"

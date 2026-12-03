@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 
+from common.labels import nice, short
 from common.models import BusinessOwned
 
 
@@ -20,6 +21,9 @@ class OutboxEvent(BusinessOwned):
             models.UniqueConstraint(fields=["event_type", "aggregate_type", "aggregate_id", "aggregate_version"],
                                     name="outbox_unique_logical_event"),
         ]
+
+    def __str__(self):
+        return f"{self.event_type} ({self.aggregate_type} {short(self.aggregate_id)})"
 
 
 class EventDelivery(models.Model):
@@ -46,6 +50,9 @@ class EventDelivery(models.Model):
         constraints = [models.UniqueConstraint(fields=["event", "consumer"], name="delivery_unique_consumer")]
         indexes = [models.Index(fields=["status", "next_attempt_at"])]
 
+    def __str__(self):
+        return f"{self.consumer}: {self.event.event_type} ({nice(self.status)})"
+
 
 class ExportJob(BusinessOwned):
     class Status(models.TextChoices):
@@ -62,3 +69,6 @@ class ExportJob(BusinessOwned):
     document = models.ForeignKey("documents.Document", null=True, blank=True, on_delete=models.PROTECT)
     error = models.TextField(blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.report_type} export by {self.requested_by} ({nice(self.status)})"

@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 
+from common.labels import when, who
 from common.models import AppendOnlyModel
 
 
@@ -26,3 +27,6 @@ class AuditEvent(AppendOnlyModel):
             models.Index(fields=["business", "target_type", "target_id"]),
             models.Index(fields=["business", "created_at"]),
         ]
+
+    def __str__(self):
+        return f"{self.action} on {self.target_type} by {who(self.actor)} at {when(self.occurred_at)}"

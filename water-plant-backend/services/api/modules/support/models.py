@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 
+from common.labels import nice
 from common.models import BusinessOwned
 
 
@@ -23,3 +24,6 @@ class Complaint(BusinessOwned):
                                     related_name="+")
     resolved_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.customer}: {nice(self.category)} complaint ({nice(self.status)})"

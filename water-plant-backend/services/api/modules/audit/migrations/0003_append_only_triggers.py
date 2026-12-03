@@ -35,7 +35,9 @@ LEDGER_TABLES = [
 def forward(apps, schema_editor):
     if schema_editor.connection.vendor != "postgresql":
         return
-    schema_editor.execute(REJECT_FUNCTION_SQL)
+    # params=None: the function body contains literal '%' (RAISE format), which psycopg 3
+    # would otherwise parse as query placeholders.
+    schema_editor.execute(REJECT_FUNCTION_SQL, params=None)
     for table in LEDGER_TABLES:
         schema_editor.execute(append_only_trigger_sql(table)[0])
 

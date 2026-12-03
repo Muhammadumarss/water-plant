@@ -57,6 +57,9 @@ class FillingRun(BusinessOwned):
             models.CheckConstraint(condition=Q(wastage_litres__gte=0), name="filling_waste_nonneg"),
         ]
 
+    def __str__(self):
+        return f"Filled {self.filled_quantity} x {self.container_type} from {self.batch} by {self.operator}"
+
 
 class FillingConsumption(BusinessOwned):
     filling_run = models.ForeignKey(FillingRun, on_delete=models.PROTECT, related_name="consumptions")
@@ -65,3 +68,6 @@ class FillingConsumption(BusinessOwned):
 
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(quantity__gt=0), name="filling_consumption_positive")]
+
+    def __str__(self):
+        return f"{self.filling_run.batch}: used {self.quantity} x {self.item}"

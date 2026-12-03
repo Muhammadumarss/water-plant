@@ -71,6 +71,9 @@ class Membership(BusinessOwned):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["user", "business"], name="membership_unique_user_business")]
 
+    def __str__(self):
+        return f"{self.user} - {self.get_role_display()}"
+
 
 class Device(BusinessOwned):
     client_identifier = models.CharField(max_length=100)
@@ -91,6 +94,9 @@ class Device(BusinessOwned):
     def is_active(self):
         return self.revoked_at is None
 
+    def __str__(self):
+        return f"{self.name} ({self.client_identifier})"
+
 
 class NativeSession(models.Model):
     """Desktop/mobile token session. Refresh rotation locks this row."""
@@ -108,3 +114,8 @@ class NativeSession(models.Model):
     @property
     def is_live(self):
         return self.revoked_at is None and self.expires_at > timezone.now()
+
+    def __str__(self):
+        where = self.device if self.device_id else "browser or unknown device"
+        state = "active" if self.is_live else "ended"
+        return f"{self.user} on {where} ({state})"

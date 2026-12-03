@@ -2,6 +2,7 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Q
 
+from common.labels import day
 from common.models import BusinessOwned, MasterRecord
 
 
@@ -12,6 +13,9 @@ class Equipment(MasterRecord):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["business", "code"], name="equipment_unique_code")]
+
+    def __str__(self):
+        return f"{self.code} - {self.name}"
 
 
 class MaintenanceTask(MasterRecord):
@@ -32,6 +36,9 @@ class MaintenanceTask(MasterRecord):
     class Meta:
         indexes = [models.Index(fields=["business", "status", "due_date"])]
 
+    def __str__(self):
+        return f"{self.title} - {self.equipment} (due {day(self.due_date)})"
+
 
 class MaintenanceLog(BusinessOwned):
     task = models.ForeignKey(MaintenanceTask, on_delete=models.PROTECT, related_name="logs")
@@ -39,6 +46,9 @@ class MaintenanceLog(BusinessOwned):
     parts_consumed = models.JSONField(default=list, blank=True)
     technician = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     performed_at = models.DateTimeField()
+
+    def __str__(self):
+        return f"{self.task.title}: done by {self.technician} on {day(self.performed_at)}"
 
 
 class QualitySample(BusinessOwned):
@@ -57,6 +67,10 @@ class QualitySample(BusinessOwned):
             )
         ]
 
+    def __str__(self):
+        subject = self.batch or self.equipment or self.location_description
+        return f"Sample of {subject} on {day(self.sampled_at)} by {self.sampled_by}"
+
 
 class TestResult(BusinessOwned):
     sample = models.ForeignKey(QualitySample, on_delete=models.PROTECT, related_name="results")
@@ -68,6 +82,10 @@ class TestResult(BusinessOwned):
     recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                     related_name="+")
+
+    def __str__(self):
+        verdict = {True: "within limits", False: "OUT OF LIMITS", None: "not judged"}[self.within_limits]
+        return f"{self.parameter} {self.value} {self.unit} ({verdict}), recorded by {self.recorded_by}"
 
 
 class BatchHold(BusinessOwned):
@@ -87,3 +105,7 @@ class BatchHold(BusinessOwned):
                 name="hold_release_needs_evidence",
             )
         ]
+
+    def __str__(self):
+        state = "released" if self.released_at else "active"
+        return f"Hold on {self.batch} ({state}), raised by {self.created_by}"

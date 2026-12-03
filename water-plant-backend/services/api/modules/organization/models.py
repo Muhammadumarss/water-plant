@@ -55,6 +55,9 @@ class ServiceArea(MasterRecord):
             models.CheckConstraint(condition=models.Q(delivery_fee__gte=0), name="service_area_fee_nonneg"),
         ]
 
+    def __str__(self):
+        return self.name
+
 
 class DeliveryWindow(MasterRecord):
     WEEKDAYS = [(i, d) for i, d in enumerate(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])]
@@ -70,3 +73,7 @@ class DeliveryWindow(MasterRecord):
         constraints = [
             models.CheckConstraint(condition=models.Q(end_time__gt=models.F("start_time")), name="window_time_order"),
         ]
+
+    def __str__(self):
+        name = self.label or self.get_weekday_display()
+        return f"{name} {self.start_time:%H:%M}-{self.end_time:%H:%M}"

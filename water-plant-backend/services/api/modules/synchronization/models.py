@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 
+from common.labels import nice, when
 from common.models import BusinessOwned
 from common.money import MoneyField
 
@@ -11,6 +12,9 @@ class SyncClock(models.Model):
 
     business = models.OneToOneField("organization.Business", on_delete=models.PROTECT, related_name="sync_clock")
     revision = models.PositiveBigIntegerField(default=0)
+
+    def __str__(self):
+        return f"Sync revision {self.revision}"
 
 
 class ChangeRecord(models.Model):
@@ -28,6 +32,9 @@ class ChangeRecord(models.Model):
             models.UniqueConstraint(fields=["business", "revision", "seq"], name="change_unique_position"),
         ]
         indexes = [models.Index(fields=["business", "dataset", "revision"])]
+
+    def __str__(self):
+        return f"{self.dataset} {nice(self.op)} (revision {self.revision})"
 
 
 class OfflineLease(BusinessOwned):
@@ -51,6 +58,9 @@ class OfflineLease(BusinessOwned):
     revoked_at = models.DateTimeField(null=True, blank=True)
     reconciled_at = models.DateTimeField(null=True, blank=True)
     last_device_sequence = models.PositiveBigIntegerField(default=0)
+
+    def __str__(self):
+        return f"Offline lease: {self.actor} on {self.device}, expires {when(self.expires_at)}"
 
 
 class SyncOperation(BusinessOwned):
@@ -83,3 +93,6 @@ class SyncOperation(BusinessOwned):
             models.UniqueConstraint(fields=["device", "operation_id"], name="sync_op_unique_id"),
             models.UniqueConstraint(fields=["device", "device_sequence"], name="sync_op_unique_sequence"),
         ]
+
+    def __str__(self):
+        return f"{self.command} #{self.device_sequence} from {self.device} ({nice(self.outcome)})"

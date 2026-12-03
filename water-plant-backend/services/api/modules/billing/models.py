@@ -16,6 +16,9 @@ class DocumentSequence(BusinessOwned):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["business", "doc_type"], name="doc_sequence_unique")]
 
+    def __str__(self):
+        return f"{self.doc_type.title()} numbering ({self.prefix}, next {self.next_number})"
+
 
 class Invoice(AppendOnlyModel):
     """Issued at actual handover. Immutable snapshots; correct with credit notes."""
@@ -45,6 +48,10 @@ class Invoice(AppendOnlyModel):
         ]
         indexes = [models.Index(fields=["business", "customer", "created_at"])]
 
+    def __str__(self):
+        # The snapshot is the name printed on the invoice, so no extra query is needed.
+        return f"{self.document_number} - {self.customer_name_snapshot}"
+
 
 class InvoiceLine(AppendOnlyModel):
     invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="lines")
@@ -68,6 +75,9 @@ class InvoiceLine(AppendOnlyModel):
                                    name="invoice_line_amounts_nonneg"),
         ]
 
+    def __str__(self):
+        return f"{self.invoice.document_number}: {self.quantity} x {self.product_name_snapshot}"
+
 
 class CreditNote(AppendOnlyModel):
     invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="credit_notes")
@@ -84,6 +94,9 @@ class CreditNote(AppendOnlyModel):
             models.CheckConstraint(condition=Q(amount__gt=0), name="credit_note_amount_positive"),
         ]
 
+    def __str__(self):
+        return f"{self.document_number} ({self.amount})"
+
 
 class CreditNoteLine(AppendOnlyModel):
     credit_note = models.ForeignKey(CreditNote, on_delete=models.PROTECT, related_name="lines")
@@ -93,6 +106,9 @@ class CreditNoteLine(AppendOnlyModel):
 
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(amount__gt=0), name="credit_line_amount_positive")]
+
+    def __str__(self):
+        return f"{self.credit_note.document_number} line {self.amount}"
 
 
 class InvoiceBalance(BusinessOwned):
@@ -119,6 +135,11 @@ class InvoiceBalance(BusinessOwned):
             models.CheckConstraint(condition=Q(allocated__lte=F("net_due")), name="balance_allocated_le_due"),
         ]
         indexes = [models.Index(fields=["business", "customer", "status"])]
+
+    def __str__(self):
+        # Shows the customer's name and invoice number instead of "InvoiceBalance object (uuid)".
+        # Admin lists use list_select_related so this does not query once per row.
+        return f"{self.customer.display_name} - {self.invoice.document_number} ({self.status.title()})"
 
     @property
     def outstanding(self):

@@ -17,10 +17,16 @@ class Customer(MasterRecord):
     credit_limit = MoneyField(default=0)
     credit_terms_days = models.PositiveSmallIntegerField(default=0)
     notes = models.TextField(blank=True)
+    # System record for guest counter sales. Never shown in search; never holds credit or bottles.
+    is_walk_in = models.BooleanField(default=False, editable=False)
 
     class Meta:
         indexes = [models.Index(fields=["business", "display_name"])]
-        constraints = [models.CheckConstraint(condition=models.Q(credit_limit__gte=0), name="customer_credit_nonneg")]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(credit_limit__gte=0), name="customer_credit_nonneg"),
+            models.UniqueConstraint(fields=["business"], condition=models.Q(is_walk_in=True),
+                                    name="customer_one_walk_in"),
+        ]
 
     def __str__(self):
         return self.display_name
@@ -38,6 +44,9 @@ class CustomerContact(BusinessOwned):
     class Meta:
         indexes = [models.Index(fields=["business", "phone_normalized"])]
 
+    def __str__(self):
+        return f"{self.customer}: {self.phone_normalized}"
+
 
 class CustomerAddress(BusinessOwned):
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="addresses")
@@ -50,6 +59,9 @@ class CustomerAddress(BusinessOwned):
 
     def as_snapshot(self) -> str:
         return ", ".join(p for p in [self.line1, self.area, self.landmark] if p)
+
+    def __str__(self):
+        return f"{self.customer}: {self.as_snapshot()}"
 
 
 class CustomerAccountLink(BusinessOwned):
@@ -69,9 +81,16 @@ class CustomerAccountLink(BusinessOwned):
             )
         ]
 
+    def __str__(self):
+        state = " (revoked)" if self.revoked_at else ""
+        return f"{self.user} can view {self.customer}{state}"
+
 
 class CustomerCreditAccount(BusinessOwned):
     """Serialization row: locked to make credit-limit decisions safe under concurrency."""
 
     customer = models.OneToOneField(Customer, on_delete=models.PROTECT, related_name="credit_account")
     updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Credit account of {self.customer}"

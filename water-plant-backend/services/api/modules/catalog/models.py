@@ -80,6 +80,10 @@ class PriceRule(AppendOnlyModel):
         ]
         indexes = [models.Index(fields=["product", "customer", "-effective_from"])]
 
+    def __str__(self):
+        scope = f" for {self.customer}" if self.customer_id else " (standard price)"
+        return f"{self.product} at {self.amount} v{self.version}{scope}"
+
 
 class DepositPolicy(AppendOnlyModel):
     container_type = models.ForeignKey(ContainerType, on_delete=models.PROTECT, related_name="deposit_policies")
@@ -93,3 +97,6 @@ class DepositPolicy(AppendOnlyModel):
             models.UniqueConstraint(fields=["container_type", "version"], name="deposit_policy_unique_version"),
             models.CheckConstraint(condition=models.Q(amount_per_unit__gte=0), name="deposit_policy_nonneg"),
         ]
+
+    def __str__(self):
+        return f"Deposit {self.amount_per_unit} per {self.container_type} (v{self.version})"

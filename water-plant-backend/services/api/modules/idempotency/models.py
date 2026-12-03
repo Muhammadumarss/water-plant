@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 
+from common.labels import short, who
 from common.models import BusinessOwned
 
 
@@ -23,3 +24,6 @@ class IdempotencyRecord(BusinessOwned):
         constraints = [
             models.UniqueConstraint(fields=["business", "client_id", "operation_id"], name="idempotency_unique_key"),
         ]
+
+    def __str__(self):
+        return f"{self.command_name} {short(self.operation_id)} by {who(self.actor)}"

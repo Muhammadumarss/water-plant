@@ -7,6 +7,7 @@ from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
 
+from common.labels import day, nice
 from common.models import AppendOnlyModel, BusinessOwned
 from common.money import MoneyField, QuantityField, currency_check, currency_field
 
@@ -40,6 +41,9 @@ class CashAccount(BusinessOwned):
                                     name="cash_account_unique_rider"),
         ]
 
+    def __str__(self):
+        return f"{self.name} ({nice(self.kind)})"
+
 
 class CashShift(BusinessOwned):
     class Status(models.TextChoices):
@@ -65,6 +69,9 @@ class CashShift(BusinessOwned):
         constraints = [
             models.UniqueConstraint(fields=["cash_account"], condition=Q(status="OPEN"), name="shift_one_open"),
         ]
+
+    def __str__(self):
+        return f"{self.cash_account.name} shift of {self.cashier} on {day(self.opened_at)} ({nice(self.status)})"
 
 
 class PaymentReceipt(AppendOnlyModel):
@@ -97,6 +104,9 @@ class PaymentReceipt(AppendOnlyModel):
         ]
         indexes = [models.Index(fields=["business", "customer", "created_at"])]
 
+    def __str__(self):
+        return f"{self.receipt_number} - {self.customer} - {self.amount} {nice(self.method)}"
+
 
 class ReceiptBalance(BusinessOwned):
     """Parent lock row and projection for one receipt:
@@ -121,6 +131,9 @@ class ReceiptBalance(BusinessOwned):
     def unallocated(self):
         return self.amount - self.allocated - self.refunded
 
+    def __str__(self):
+        return f"{self.receipt.receipt_number} - {self.customer}: {self.unallocated} unallocated"
+
 
 class DepositAccount(BusinessOwned):
     customer = models.ForeignKey("customers.Customer", on_delete=models.PROTECT, related_name="deposit_accounts")
@@ -134,6 +147,9 @@ class DepositAccount(BusinessOwned):
             models.UniqueConstraint(fields=["customer", "currency"], name="deposit_account_unique"),
             models.CheckConstraint(condition=Q(balance__gte=0), name="deposit_balance_nonneg"),
         ]
+
+    def __str__(self):
+        return f"Deposit account of {self.customer}"
 
 
 class ReceiptAllocation(AppendOnlyModel):
@@ -163,6 +179,11 @@ class ReceiptAllocation(AppendOnlyModel):
             ),
         ]
 
+    def __str__(self):
+        target = self.invoice.document_number if self.invoice_id else "deposit"
+        kind = "Reversal of allocation" if self.reversal_of_id else "Allocation"
+        return f"{kind}: {self.receipt.receipt_number} to {target}, {self.amount}"
+
 
 class ImportBatch(BusinessOwned):
     class Status(models.TextChoices):
@@ -176,6 +197,9 @@ class ImportBatch(BusinessOwned):
     approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                     related_name="+")
     report = models.JSONField(default=dict, blank=True)
+
+    def __str__(self):
+        return f"Import {self.source_filename} by {self.created_by} ({nice(self.status)})"
 
 
 class OpeningEntry(BusinessOwned):
@@ -206,6 +230,10 @@ class OpeningEntry(BusinessOwned):
             models.CheckConstraint(condition=Q(consumed_amount__lte=F("amount")), name="opening_entry_conserved"),
         ]
 
+    def __str__(self):
+        what = self.quantity if self.balance_type == "BOTTLES" else self.amount
+        return f"{self.customer}: opening {nice(self.balance_type)} {what}"
+
 
 class Refund(AppendOnlyModel):
     class Kind(models.TextChoices):
@@ -229,6 +257,9 @@ class Refund(AppendOnlyModel):
             models.CheckConstraint(condition=Q(amount__gt=0), name="refund_amount_positive"),
         ]
 
+    def __str__(self):
+        return f"{nice(self.kind).title()} refund {self.amount} to {self.customer}, approved by {self.approved_by}"
+
 
 class RefundSource(AppendOnlyModel):
     refund = models.ForeignKey(Refund, on_delete=models.PROTECT, related_name="sources")
@@ -247,6 +278,10 @@ class RefundSource(AppendOnlyModel):
                 name="refund_source_exactly_one",
             ),
         ]
+
+    def __str__(self):
+        source = self.receipt.receipt_number if self.receipt_id else "opening balance"
+        return f"{self.amount} from {source} for refund to {self.refund.customer}"
 
 
 class DepositEntry(AppendOnlyModel):
@@ -274,6 +309,9 @@ class DepositEntry(AppendOnlyModel):
             ),
         ]
 
+    def __str__(self):
+        return f"{self.customer}: deposit {self.amount} ({self.reason})"
+
 
 class Expense(AppendOnlyModel):
     category = models.CharField(max_length=60)
@@ -292,6 +330,9 @@ class Expense(AppendOnlyModel):
             models.UniqueConstraint(fields=["business", "operation_id"], name="expense_unique_op"),
             models.CheckConstraint(condition=Q(amount__gt=0), name="expense_amount_positive"),
         ]
+
+    def __str__(self):
+        return f"{self.category}: {self.amount} to {self.payee}, paid by {self.paid_by}"
 
 
 class CashMovement(AppendOnlyModel):
@@ -329,3 +370,7 @@ class CashMovement(AppendOnlyModel):
             ),
         ]
         indexes = [models.Index(fields=["cash_account", "created_at"])]
+
+    def __str__(self):
+        by = f" by {self.actor}" if self.actor_id else ""
+        return f"{self.direction} {self.amount} {nice(self.kind)} - {self.cash_account.name}{by}"

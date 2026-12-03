@@ -31,17 +31,42 @@ def product_payload(product: Product) -> dict:
     }
 
 
-def create_customer_cmd(ctx, data) -> Customer:
-    ctx.require("customer.manage")
-    with transaction.atomic():
-        customer = create_customer(
-            ctx, display_name=data["display_name"], customer_type=data.get("customer_type", "INDIVIDUAL"),
-            phones=data.get("phones", []), address=data.get("address"), credit_limit=data.get("credit_limit", "0"),
-            credit_terms_days=data.get("credit_terms_days", 0), notes=data.get("notes", ""),
-        )
-        audit(ctx, "customer.created", "customer", customer.id)
-        publish_changes(ctx.business, [("customers", customer.id, "UPSERT", customer_payload(customer))])
+def _create_customer_tx(ctx, data) -> Customer:
+    # Credit is an owner decision: staff without credit.approve can only create cash-only customers.
+    if not ctx.has("credit.approve") and (money(data.get("credit_limit") or 0) > 0
+                                          or int(data.get("credit_terms_days") or 0) > 0):
+        ctx.require("credit.approve")
+    customer = create_customer(
+        ctx, display_name=data.get("display_name", ""), customer_type=data.get("customer_type", "INDIVIDUAL"),
+        phones=data.get("phones", []), address=data.get("address"), credit_limit=data.get("credit_limit", "0"),
+        credit_terms_days=data.get("credit_terms_days", 0), notes=data.get("notes", ""),
+    )
+    audit(ctx, "customer.created", "customer", customer.id)
+    publish_changes(ctx.business, [("customers", customer.id, "UPSERT", customer_payload(customer))])
     return customer
+
+
+def create_customer_cmd(ctx, data) -> Customer:
+    """Create a customer record. Never creates a login account.
+
+    With an ``operation_id`` the call is idempotent: a double click or a retry after a lost response
+    returns the SAME customer instead of making a second one."""
+    ctx.require("customer.manage")
+    if data.get("operation_id"):
+        from modules.idempotency.services import execute
+
+        payload = {k: v for k, v in data.items() if k != "operation_id"}
+
+        def handler(_op):
+            customer = _create_customer_tx(ctx, data)
+            return {"_resource": ("customer", customer.id), "customer_id": str(customer.id)}
+
+        result, _status = execute(ctx, command_name="create_customer", operation_id=data["operation_id"],
+                                  payload=payload, handler=handler)
+        return Customer.objects.prefetch_related("contacts", "addresses").get(
+            business=ctx.business, id=result["customer_id"])
+    with transaction.atomic():
+        return _create_customer_tx(ctx, data)
 
 
 def update_customer_cmd(ctx, customer: Customer, expected_version: int, data) -> Customer:

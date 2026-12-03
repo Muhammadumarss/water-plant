@@ -41,7 +41,8 @@ class PaymentIn(serializers.Serializer):
 class CompleteSaleIn(serializers.Serializer):
     operation_id = serializers.UUIDField()
     device_id = serializers.UUIDField(required=False, allow_null=True)
-    customer_id = serializers.UUIDField()
+    # null = guest sale (cash-only, own-bottle items). See application.commands.sales.check_guest_sale.
+    customer_id = serializers.UUIDField(allow_null=True)
     cash_shift_id = serializers.UUIDField()
     lines = SaleLineIn(many=True, required=False, default=list)
     bottle_returns = BottleReturnIn(many=True, required=False, default=list)
@@ -176,11 +177,25 @@ class InvoiceOut(serializers.ModelSerializer):
     status = serializers.CharField(source="balance.status", read_only=True)
     net_due = serializers.DecimalField(source="balance.net_due", max_digits=14, decimal_places=2, read_only=True)
     allocated = serializers.DecimalField(source="balance.allocated", max_digits=14, decimal_places=2, read_only=True)
+    # Read-only extras so a bill list can name the customer and show what is left without a lookup
+    # per row. The snapshot is the name printed on the bill.
+    customer_name = serializers.CharField(source="customer_name_snapshot", read_only=True)
+    outstanding = serializers.SerializerMethodField()
+    can_message = serializers.SerializerMethodField()
 
     class Meta:
         model = Invoice
-        fields = ["id", "document_number", "issued_at", "customer", "currency", "subtotal", "discount_total",
-                  "tax_total", "total", "net_due", "allocated", "status", "lines"]
+        fields = ["id", "document_number", "issued_at", "customer", "customer_name", "currency", "subtotal",
+                  "discount_total", "tax_total", "total", "net_due", "allocated", "outstanding", "status",
+                  "can_message", "lines"]
+
+    def get_outstanding(self, obj):
+        balance = getattr(obj, "balance", None)
+        return str(balance.outstanding) if balance is not None else None
+
+    def get_can_message(self, obj):
+        """False for guest sales: the shared walk-in record has no phone and no one to message."""
+        return not obj.customer.is_walk_in
 
 
 class BucketOut(serializers.ModelSerializer):
@@ -232,10 +247,13 @@ class RunOut(serializers.ModelSerializer):
 
 
 class NotificationOut(serializers.ModelSerializer):
+    # Read-only extras so staff screens can say who a message is for without a lookup per row.
+    customer_name = serializers.CharField(source="customer.display_name", read_only=True)
+
     class Meta:
         model = Notification
-        fields = ["id", "customer", "purpose", "channel", "language", "state", "state_reason", "created_at",
-                  "updated_at"]
+        fields = ["id", "customer", "customer_name", "recipient", "purpose", "channel", "language", "state",
+                  "state_reason", "created_at", "updated_at"]
 
 
 class ComplaintOut(serializers.ModelSerializer):

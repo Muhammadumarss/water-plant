@@ -145,8 +145,8 @@ def bootstrap(ctx) -> dict:
     device = _offline_device(ctx)
     clock, _ = SyncClock.objects.get_or_create(business=ctx.business)
     revision = clock.revision  # read BEFORE the snapshot; later changes are re-sent (upserts are idempotent)
-    customers = [customer_payload(c) for c in Customer.objects.filter(business=ctx.business, is_active=True)
-                 .prefetch_related("contacts")]
+    customers = [customer_payload(c) for c in Customer.objects.filter(business=ctx.business, is_active=True,
+                                                                      is_walk_in=False).prefetch_related("contacts")]
     snapshot = policy_snapshot(ctx)
     return {"cursor": make_cursor(device, revision, 10**9, DATASETS), "schema_version": 1,
             "customers": customers, "products": snapshot["products"], "prices": snapshot["prices"],
@@ -181,7 +181,9 @@ def _apply_offline_sale(ctx, device, lease, op):
 
     def handler(operation_id):
         lease_locked = OfflineLease.objects.select_for_update().get(id=lease.id)
-        customer = Customer.objects.filter(business=ctx.business, id=parse_uuid(sale.get("customer_id"))).first()
+        # Offline sales need a known customer: guest sales and new customers need the internet (V1 policy).
+        customer = Customer.objects.filter(business=ctx.business, id=parse_uuid(sale.get("customer_id")),
+                                           is_walk_in=False).first()
         if customer is None:
             raise NotFound("Customer not found.", code="CUSTOMER_UNKNOWN")
         lines = []
