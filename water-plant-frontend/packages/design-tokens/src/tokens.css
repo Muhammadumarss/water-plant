@@ -1,0 +1,62 @@
+/*
+ * Water Plant design tokens.
+ * Palette is named after the plant floor: tank steel, bottle blue, cap teal, thermal-paper slip.
+ * Contrast computed with the WCAG formula for the pairings used in the apps: all text pairs are
+ * >= 5.1:1 and control edges use --edge (>= 3:1). This is a calculation, not an accessibility audit.
+ */
+:root {
+  /* Tank steel: header, ink */
+  --tank-900: #0a2a40;
+  --tank-800: #0d3550;
+  --tank-700: #154767;
+
+  /* Bottle blue: primary actions */
+  --bottle-700: #124e8c;
+  --bottle-600: #1760a8;
+  --bottle-100: #dce9f6;
+
+  /* Cap teal: go, confirmed, healthy */
+  --cap-700: #096360;
+  --cap-600: #0b7a76;
+  --cap-100: #d7eeec;
+
+  /* Frost: page and rules */
+  --frost-50: #f4f8fa;
+  --frost-100: #e8f0f4;
+  --frost-200: #d3e0e7;
+  --frost-300: #aebfca; /* decorative rules only; too faint for control edges */
+  --edge: #6f8798; /* control edges: 3.75:1 on white, 3.04:1 on selected tiles */
+
+  /* Thermal paper: the sale slip */
+  --paper: #fffdf6;
+  --paper-edge: #e6dcc0;
+
+  --ink: #0d2433;
+  --ink-soft: #40586a;
+  --ink-faint: #4e6678;
+
+  /* Status: always paired with words or icons, never color alone */
+  --amber-700: #92400e;
+  --amber-100: #fdf0d5;
+  --red-700: #b42318;
+  --red-100: #fde7e4;
+
+  /* Type. Archivo carries headings and money; Atkinson Hyperlegible keeps 1/l/I and 0/O distinct in IDs. */
+  --font-display: "Archivo Variable", "Noto Naskh Arabic", system-ui, sans-serif;
+  --font-body: "Atkinson Hyperlegible Next Variable", "Noto Naskh Arabic", system-ui, sans-serif;
+  --display-width: 112%;
+
+  /* Scale 1.25 */
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5625rem;
+  --text-2xl: 1.953rem;
+
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+
+  --focus: var(--tank-800);
+  --tap: 48px;
+}

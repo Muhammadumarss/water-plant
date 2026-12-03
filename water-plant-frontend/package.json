@@ -1,0 +1,16 @@
+{
+  "name": "water-plant-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@12.21.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev:staff": "pnpm --filter @wp/staff-web dev",
+    "build": "pnpm -r --if-present build",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "lint": "eslint .",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "gen:api": "pnpm --filter @wp/api-client gen"
+  }
+}
